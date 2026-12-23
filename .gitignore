@@ -1,0 +1,11 @@
+node_modules/
+public/dados/
+public/leaflet.*
+public/manrope.woff2
+public/licencas.txt
+.vercel/
+.env*
+public/gl.*
+public/icons.js
+public/worker.js
+public/adapter.js
