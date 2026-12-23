@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Zentra Mobilidade · Ônibus em Belo Horizonte</title>
+    <meta
+      name="description"
+      content="Acompanhe os ônibus de Belo Horizonte no mapa. Encontre linhas, pontos próximos e estimativas de chegada com dados da SUMOB."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/brand.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/leaflet.css" />
+    <link rel="stylesheet" href="/gl.css" />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <svg
+      style="position: absolute; width: 0; height: 0; overflow: hidden"
+      aria-hidden="true"
+      id="symbols"
+    ></svg>
+    <header>
+      <button class="brand" data-act="home" aria-label="Zentra Mobilidade, início">
+        <img src="/brand.svg" width="40" height="40" alt="" /><span>Zentra <b>Mobilidade</b></span>
+      </button>
+      <nav id="nav" aria-label="Principal">
+        <button data-act="home" class="active"><i data-icon="Map"></i>Mapa</button>
+        <button data-act="favorites"><i data-icon="Star"></i>Favoritos</button>
+        <button data-act="alerts"><i data-icon="Bell"></i>Alertas<span id="notif" hidden></span></button>
+      </nav>
+      <div class="tools">
+        <button data-act="center" class="city" title="Centralizar em Belo Horizonte">
+          <i data-icon="MapPin"></i>Belo Horizonte, MG</button
+        ><button data-act="theme" id="theme" class="iconBtn" aria-label="Alternar tema">
+          <i data-icon="Moon"></i></button
+        ><button data-act="about" class="iconBtn" title="Sobre e fontes" aria-label="Sobre e fontes">
+          <i data-icon="Info"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <div id="sizeGuide" aria-hidden="true"></div>
+      <div id="map" aria-label="Localização dos ônibus de Belo Horizonte" role="region"></div>
+      <div id="filters" aria-label="Tipo de linha">
+        <button data-kind="all" class="on">Todos</button
+        ><button data-kind="conv"><b></b>Convencional</button
+        ><button data-kind="move"><b></b>MOVE</button><button data-kind="sup"><b></b>Suplementar</button>
+      </div>
+      <aside id="panel" aria-label="Consultar o transporte de Belo Horizonte">
+        <button data-act="expand" id="grip" aria-label="Expandir ou recolher painel">
+          <span></span>
+        </button>
+        <section id="browse">
+          <div class="panelHead">
+            <div class="headRow">
+              <h1>Ônibus em BH</h1>
+              <button id="status" data-act="about" class="live wait"><em></em>Conectando</button>
+            </div>
+            <div id="searchBar">
+              <i data-icon="Search"></i
+              ><input
+                type="search"
+                autocomplete="off"
+                aria-label="Buscar linha, bairro ou ponto"
+                id="query"
+                placeholder="Buscar linha, bairro ou ponto"
+                spellcheck="false"
+                maxlength="100"
+              /><button id="clear" aria-label="Limpar busca" data-act="clear" hidden>
+                <i data-icon="X"></i>
+              </button>
+            </div>
+            <div class="tabs" id="tabs">
+              <button data-act="routes" class="on"><i data-icon="BusFront"></i>Linhas</button
+              ><button data-act="stops"><i data-icon="MapPin"></i>Pontos</button
+              ><button data-act="near"><i data-icon="LocateFixed"></i>Por perto</button>
+            </div>
+          </div>
+          <div id="subhead"></div>
+          <div id="list" class="scroll"><div class="empty">Carregando linhas…</div></div>
+        </section>
+        <section id="details" hidden></section>
+        <div id="source">
+          <button data-act="about"><i data-icon="Radio"></i>Dados da SUMOB · PBH</button
+          ><button
+            data-act="reload"
+            id="reload"
+            title="Atualizar posições"
+            aria-label="Atualizar posições"
+          >
+            <span id="updated">Sincronizando</span><i data-icon="RefreshCw"></i>
+          </button>
+        </div>
+      </aside>
+      <div id="controls" aria-label="Controles do mapa">
+        <button data-act="full" id="full" aria-label="Ampliar mapa" title="Ampliar mapa">
+          <i data-icon="Maximize2"></i>
+        </button>
+        <div>
+          <button data-act="in" title="Aproximar" aria-label="Aproximar"><i data-icon="Plus"></i></button
+          ><button data-act="out" title="Afastar" aria-label="Afastar"><i data-icon="Minus"></i></button>
+        </div>
+        <button data-act="center" title="Enquadrar mapa" aria-label="Enquadrar mapa">
+          <i data-icon="Focus"></i>
+        </button>
+        <button data-act="gps" class="gps" title="Minha localização" aria-label="Minha localização">
+          <i data-icon="LocateFixed"></i>
+        </button>
+      </div>
+      <button id="counter" data-act="about" aria-label="Situação do GPS e fontes">
+        <i data-icon="BusFront"></i><span>Consultando GPS…</span>
+      </button>
+      <small id="credits"
+        ><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> ©
+        <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a> ©
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >OpenStreetMap</a
+        ></small
+      >
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <dialog id="dialog"><div id="modal"></div></dialog>
+    <script src="/icons.js"></script>
+    <script src="/leaflet.js"></script>
+    <script src="/gl.js"></script>
+    <script src="/adapter.js"></script>
+    <script src="/basemap.js"></script>
+    <script src="/travel.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>
