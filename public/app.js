@@ -42,7 +42,9 @@ let dark = read('dark', false),
   watches = read('watch', []),
   notices,
   sourceTime = 0,
-  extraTime = 0;
+  extraTime = 0,
+  gpsState = 'loading',
+  extraState = 'loading';
 const panel = el('panel'),
   query = el('query'),
   list = el('list'),
@@ -85,6 +87,7 @@ let following = false,
   backStop = null,
   focusedVehicle = null,
   chosenPoint = null,
+  plannedLeg = null,
   selectedRoute = null,
   choice = 0,
   busMatches = [],
@@ -127,7 +130,7 @@ function centerAt(ll, z = map.getZoom()) {
   });
 }
 function fitPath() {
-  if (!focus || focus.type !== 'line') return;
+  if (!focus || focus.type !== 'line' || !selectedRoute?.[choice]) return;
   const { left, bot } = offsets();
   const p = selectedRoute[choice];
   map.fitBounds(
@@ -294,7 +297,9 @@ function resultPlaces() {
   return results.sort((a, b) => a.rank - b.rank);
 }
 function liveBadge() {
-  const base = kind === 'sup' ? fleet.filter((v) => index.get(v[1])?.type === 'sup') : fleet;
+  const base = fleet.filter((v) => kind === 'all' || index.get(v[1])?.type === kind);
+  const unavailable = kind === 'sup' ? extraState === 'error'
+    : kind === 'all' ? gpsState === 'error' && extraState === 'error' : gpsState === 'error';
   const current = base.some((v) => now() - v[4] < 90);
   el('status').classList.toggle('wait', !current);
   el('status').innerHTML =
@@ -303,7 +308,9 @@ function liveBadge() {
       ? 'Ao vivo'
       : base.length
         ? 'GPS atrasado'
-        : (kind === 'sup' ? extraDone : seen)
+        : unavailable
+          ? 'Fonte indisponível'
+          : (kind === 'sup' ? extraDone : seen)
           ? 'Sem sinal'
           : 'Conectando');
 }
@@ -599,6 +606,7 @@ function exitDetails() {
   focusedVehicle = null;
   backStop = null;
   chosenPoint = null;
+  plannedLeg = null;
   selectedRoute = null;
   routeLayer.clearLayers();
   stationLayer.clearLayers();
@@ -624,6 +632,7 @@ function openPlace(p) {
   focusedVehicle = null;
   selectedRoute = null;
   chosenPoint = null;
+  plannedLeg = null;
   backStop = null;
   showDetail('stop', p);
   setUrl(null, p);
@@ -651,6 +660,7 @@ function renderPlace() {
     routes.length +
     (routes.length === 1 ? ' linha' : ' linhas') +
     '</p></div></div></div><div class="scroll"><div class="advice">Escolha uma linha para ver quando o próximo ônibus pode chegar a este ponto.</div>' +
+    '<div class="advice">' + action('planner', 'Route', 'Planejar viagem deste ponto', 'secondary') + '</div>' +
     routes.map(lineRow).join('') +
     '</div>';
   $('#details .scroll').scrollTop = old;
@@ -687,6 +697,7 @@ async function openLine(l, bus = null, place = null, desired = null) {
   backStop = place;
   selectedRoute = null;
   chosenPoint = null;
+  plannedLeg = null;
   journeyTab = 'calls';
   choice = 0;
   showDetail('line', l);
@@ -698,6 +709,7 @@ async function openLine(l, bus = null, place = null, desired = null) {
     msg('Route', 'Buscando trajeto…');
   try {
     const data = await routeData(l);
+    if (!Array.isArray(data) || !data.length) throw Error('Itinerário vazio');
     if (token !== gen) return;
     selectedRoute = data;
     const matched = matches(l, data),
@@ -706,15 +718,17 @@ async function openLine(l, bus = null, place = null, desired = null) {
       (p.k === '1' ? 3 : 0) + matched.filter((m) => m.p === p).length + (p.d === 0 ? 0.15 : 0);
     const candidates = data.filter((p) => !place || p.stops.some((s) => s[0] === place.id));
     const path = desired
-      ? data.find((p) => p.k === desired.k && p.d === desired.d)
+      ? (Number.isInteger(desired.pathIndex) ? data[desired.pathIndex] : data.find((p) => p.k === desired.k && p.d === desired.d))
       : m?.p || [...candidates].sort((a, b) => rank(b) - rank(a))[0];
     choice = Math.max(0, data.indexOf(path));
     if (place) {
       const p = data[choice];
-      chosenPoint = p.stops.findIndex((s) => s[0] === place.id);
-      if (chosenPoint < 0) chosenPoint = p.stops.findIndex((s) => s[0] === place.id);
+      chosenPoint = Number.isInteger(desired?.board) && p.stops[desired.board]?.[0] === place.id
+        ? desired.board : p.stops.findIndex((s) => s[0] === place.id);
       if (chosenPoint < 0) chosenPoint = null;
     }
+    if (Number.isInteger(desired?.alight) && desired.board === chosenPoint && desired.alight > desired.board && data[choice].stops[desired.alight])
+      plannedLeg = { board: desired.board, alight: desired.alight };
     plotPath();
     renderRoute(true);
     if (bus) {
@@ -750,18 +764,20 @@ function plotPath() {
   L.polyline(ll, { weight: 5, color, opacity: 0.96, interactive: false }).addTo(routeLayer);
   p.stops.forEach(([sid], i) => {
     const s = stops.get(sid),
-      sel = i === chosenPoint;
+      sel = i === chosenPoint,
+      destination = i === plannedLeg?.alight,
+      boarding = i === plannedLeg?.board;
     if (!s) return;
     const dot = L.circleMarker(pointLL(s), {
-      radius: sel ? 9 : i === 0 || i === p.stops.length - 1 ? 6 : 4.5,
+      radius: sel || destination || boarding ? 9 : i === 0 || i === p.stops.length - 1 ? 6 : 4.5,
       weight: sel ? 3 : 2.5,
-      color: sel ? '#fff' : color,
-      fillColor: sel ? '#172946' : '#fff',
+      color: sel || destination || boarding ? '#fff' : color,
+      fillColor: destination ? '#e06b26' : boarding ? '#06835d' : sel ? '#172946' : '#fff',
       fillOpacity: 1,
       bubblingMouseEvents: false,
     });
     dot.on('click', () => selectCall(i));
-    dot.bindTooltip(html(s.name), { direction: 'top' }).addTo(routeLayer);
+    dot.bindTooltip(html((destination ? 'Desembarque: ' : boarding ? 'Embarque: ' : '') + s.name), { direction: 'top' }).addTo(routeLayer);
   });
 }
 function selectCall(i) {
@@ -907,6 +923,9 @@ function renderRoute(reset = false) {
         : 'Última posição indisponível.') +
       '</div>'
     : '';
+  const planCard = plannedLeg ? '<div class="plan-summary"><b>' + ic('Route') + ' Viagem selecionada</b><span><strong>Embarque:</strong> ' +
+    html(stops.get(p.stops[plannedLeg.board][0]).name) + '</span><span><strong>Desembarque:</strong> ' +
+    html(stops.get(p.stops[plannedLeg.alight][0]).name) + '</span></div>' : '';
   const panelTabs =
     '<div class="tabs"><button data-act="calls" class="' +
     (journeyTab === 'calls' ? 'on' : '') +
@@ -935,7 +954,7 @@ function renderRoute(reset = false) {
           '"><i class="dot"></i><div><span class="routeText">' +
           html(s.name) +
           '</span><span class="meta">' +
-          (i === 0 ? 'Início' : i === p.stops.length - 1 ? 'Fim' : 'Ponto ' + (i + 1)) +
+          (i === plannedLeg?.board ? 'Embarque' : i === plannedLeg?.alight ? 'Desembarque' : i === 0 ? 'Início' : i === p.stops.length - 1 ? 'Fim' : 'Ponto ' + (i + 1)) +
           (to ? ' · ' + html(to) : '') +
           '</span></div></button>' +
           (eta
@@ -984,6 +1003,7 @@ function renderRoute(reset = false) {
     info +
     '<div class="scroll">' +
     busCard +
+    planCard +
     (chosenPoint != null ? callCard(l, p, chosenPoint) : '') +
     panelTabs +
     '<div class="advice">' +
@@ -996,6 +1016,7 @@ function renderRoute(reset = false) {
 document.addEventListener('change', (e) => {
   if (e.target.id !== 'direction') return;
   choice = Number(e.target.value);
+  plannedLeg = null;
   following = false;
   chosenPoint = null;
   focusedVehicle = null;
@@ -1019,6 +1040,98 @@ function modal(title, body) {
   $('#modal [data-act=close]').setAttribute('aria-label', 'Fechar');
   if (!el('dialog').open) el('dialog').showModal();
 }
+function showPlanner() {
+  if (!places.length) {
+    toast('Aguarde o carregamento dos pontos de ônibus.');
+    return;
+  }
+  const selected = { origin: focus?.type === 'stop' ? focus.obj : null, destination: null };
+  const field = (key, label) =>
+    '<div class="plan-field"><label for="plan-' + key + '">' + label +
+    '</label><input id="plan-' + key + '" type="search" autocomplete="off" maxlength="100" placeholder="Rua, avenida ou número do ponto">' +
+    '<div class="plan-selected" id="plan-' + key + '-selected" aria-live="polite"></div><div class="plan-picks" id="plan-' + key + '-picks"></div></div>';
+  modal('Planejar viagem', '<div id="planner"><p>Escolha os pontos de embarque e desembarque para encontrar linhas diretas.</p>' +
+    field('origin', 'Embarque') + field('destination', 'Desembarque') +
+    '<button class="action" id="plan-submit" disabled>' + ic('Route') + ' Encontrar linhas diretas</button>' +
+    '<div id="plan-results" aria-live="polite"></div></div>');
+  const pane = el('planner'), output = el('plan-results'), submit = el('plan-submit');
+  let request = 0;
+  function sync() {
+    submit.disabled = !selected.origin || !selected.destination || selected.origin.id === selected.destination.id;
+    if (selected.origin && selected.origin.id === selected.destination?.id)
+      output.textContent = 'Escolha dois pontos diferentes.';
+  }
+  function pick(key, point) {
+    request++;
+    selected[key] = point;
+    el('plan-' + key).value = point.name;
+    el('plan-' + key + '-selected').textContent = 'Ponto ' + point.id + ' selecionado';
+    el('plan-' + key + '-picks').replaceChildren();
+    output.replaceChildren();
+    sync();
+  }
+  for (const key of ['origin', 'destination']) {
+    const input = el('plan-' + key), picks = el('plan-' + key + '-picks');
+    if (selected[key]) pick(key, selected[key]);
+    input.addEventListener('input', () => {
+      request++;
+      selected[key] = null;
+      el('plan-' + key + '-selected').textContent = '';
+      output.replaceChildren();
+      const results = Planner.searchStops(places, input.value);
+      picks.innerHTML = results.map((p) =>
+        '<button type="button" class="plan-pick" data-plan-point="' + p.id + '">' + ic('MapPin') +
+        '<span><b>' + html(p.name) + '</b><small>Ponto ' + p.id + ' · ' + p.lines.length + ' linhas</small></span></button>'
+      ).join('');
+      if (!results.length && input.value.trim().length >= 2) picks.textContent = 'Nenhum ponto encontrado.';
+      sync();
+    });
+    picks.addEventListener('click', (e) => {
+      const button = e.target.closest('[data-plan-point]');
+      const point = button && stops.get(Number(button.dataset.planPoint));
+      if (point) pick(key, point);
+    });
+  }
+  submit.addEventListener('click', async () => {
+    if (submit.disabled) return;
+    const origin = selected.origin, destination = selected.destination, token = ++request;
+    const codes = Planner.candidates(origin, destination);
+    submit.disabled = true;
+    output.textContent = 'Consultando itinerários oficiais…';
+    const results = [];
+    let failures = 0, cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(5, codes.length) }, async () => {
+      while (cursor < codes.length && token === request && pane.isConnected) {
+        const code = codes[cursor++];
+        try {
+          const line = index.get(code);
+          if (!line) throw Error('Linha indisponível');
+          const data = await routeData(line);
+          results.push(...Planner.direct(code, data, origin.id, destination.id));
+        } catch { failures++; }
+      }
+    }));
+    if (token !== request || !pane.isConnected || !el('dialog').open) return;
+    sync();
+    const ranked = Planner.rank(results), shown = ranked.slice(0, 20);
+    output.innerHTML = '<p class="plan-status">' + (ranked.length ? ranked.length + (ranked.length === 1 ? ' itinerário direto encontrado.' : ' itinerários diretos encontrados.') :
+      failures ? 'Não foi possível concluir a busca por linhas diretas.' : 'Nenhuma linha direta encontrada. Pode ser necessário fazer integração.') +
+      (failures ? ' Alguns itinerários não puderam ser consultados.' : '') +
+      (ranked.length > shown.length ? ' Mostrando os 20 com menos paradas.' : '') + '</p>' +
+      shown.map((option, i) => '<article class="plan-result"><div class="foot">' + lineBadge(index.get(option.code)) +
+        '<b>' + html(option.to || 'Sentido ' + (option.direction + 1)) + '</b></div><small>' +
+        option.stops + (option.stops === 1 ? ' parada até o destino' : ' paradas até o destino') + (option.minutes !== null ? ' · cerca de ' + option.minutes + ' min a bordo (tabela)' : '') +
+        '</small><button class="secondary" data-plan-route="' + i + '">' + ic('Map') + ' Ver trajeto e horários</button></article>').join('');
+    output.querySelectorAll('[data-plan-route]').forEach((button) => button.addEventListener('click', () => {
+      const option = shown[Number(button.dataset.planRoute)];
+      if (!option) return;
+      el('dialog').close();
+      openLine(index.get(option.code), null, origin, option);
+    }));
+  });
+  sync();
+}
+
 function about() {
   const summary = (type) => fleet.filter((v) => index.get(v[1])?.type === type).length;
   modal(
@@ -1047,6 +1160,7 @@ function about() {
       ' pontos. GTFS de ' +
       html(version.slice(6, 8) + '/' + version.slice(4, 6) + '/' + version.slice(0, 4)) +
       '.</p>' +
+      '<p>Fontes de GPS: principal ' + (gpsState === 'ok' ? 'respondendo' : gpsState === 'error' ? 'indisponível' : 'consultando') + ' · suplementar ' + (extraState === 'ok' ? 'respondendo' : extraState === 'error' ? 'indisponível' : 'consultando') + '.</p>' +
       '<p><a target="_blank" rel="noopener" href="https://dados.pbh.gov.br/dataset/tempo_real_onibus_-_coordenada">GPS</a> · <a target="_blank" rel="noopener" href="https://dados.pbh.gov.br/dataset/tempo-real-suplementar-coordenada-atualizada">Suplementar</a> · <a target="_blank" rel="noopener" href="https://dados.pbh.gov.br/dataset/gtfs">GTFS</a> · <a target="_blank" rel="noopener" href="https://dados.pbh.gov.br/dataset/gtfs-rt">GTFS RT</a> · <a href="/licencas.txt" target="_blank">Licenças</a></p>' +
       action('refresh', 'RefreshCw', 'Atualizar agora', 'secondary'),
   );
@@ -1172,7 +1286,7 @@ async function alertFetch() {
 function refreshView() {
   const vehicles = new Map();
   for (const v of positions.concat(extra)) {
-    if (!index.has(v[1]) || v[4] < now() - 150 || v[4] > now() + 25) continue;
+    if (!Array.isArray(v) || typeof v[0] !== 'string' || !index.has(v[1]) || !Number.isFinite(v[2]) || !Number.isFinite(v[3]) || !Number.isFinite(v[4]) || v[4] < now() - 150 || v[4] > now() + 25) continue;
     if (!vehicles.has(v[0]) || vehicles.get(v[0])[4] < v[4]) vehicles.set(v[0], v);
   }
   fleet = [...vehicles.values()];
@@ -1183,7 +1297,7 @@ function refreshView() {
   }
   if (!startRank && fleet.length && lines.length)
     startRank = new Map(lines.map((l) => [l.code, nbus(l)]));
-  el('updated').textContent = sourceTime
+  el('updated').textContent = gpsState === 'error' ? 'GPS indisponível' : sourceTime
     ? 'Consulta às ' + clock(sourceTime)
     : seen
       ? 'Tentar novamente'
@@ -1206,9 +1320,12 @@ async function loadExtra(force = false) {
   loadingExtra = true;
   try {
     const d = await get('/api/suplementar', 28000);
+    if (!Array.isArray(d.vehicles) || !Number.isFinite(d.time)) throw Error('Resposta inválida');
     extra = d.vehicles;
     extraTime = d.time;
+    extraState = d.available === false ? 'error' : 'ok';
   } catch {
+    extraState = 'error';
   } finally {
     extraDone = true;
     loadingExtra = false;
@@ -1223,16 +1340,18 @@ async function loadGPS(force = false) {
   loadExtra(force);
   try {
     const d = await get('/api/posicoes', 13000);
-    if (!Array.isArray(d.vehicles)) throw Error();
+    if (!Array.isArray(d.vehicles) || !Number.isFinite(d.time)) throw Error();
     positions = d.vehicles;
     sourceTime = d.time;
+    gpsState = Array.isArray(d.available) && !d.available.some(Boolean) ? 'error' : 'ok';
     if (force)
       toast(
         positions.length
           ? 'Posições consultadas às ' + clock(d.time)
-          : 'A fonte não enviou posições recentes.',
+          : gpsState === 'error' ? 'Fontes de GPS indisponíveis no momento.' : 'A fonte não enviou posições recentes.',
       );
   } catch {
+    gpsState = 'error';
     if (force || !seen) toast('Falha ao consultar o GPS. Tentando novamente em instantes.');
   } finally {
     seen = true;
@@ -1328,6 +1447,7 @@ const handlers = {
   home: () => home(),
   favorites: () => home('favorites'),
   alerts: showAlerts,
+  planner: () => showPlanner(),
   about,
   theme: () => {
     dark = !dark;

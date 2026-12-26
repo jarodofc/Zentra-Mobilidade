@@ -1406,3 +1406,29 @@ dialog .foot {
     height: calc(100% - var(--navh) - 58px);
   }
 }
+
+/* Planner: use the same theme tokens and accessible touch targets as the map. */
+dialog:has(#planner) { width: min(520px, 94vw); padding: clamp(18px, 4vw, 26px); }
+#planner { display: grid; gap: 14px; }
+#planner .plan-field { display: grid; gap: 6px; }
+#planner label { font-size: 13px; font-weight: 800; color: var(--sub); }
+#planner input { width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); padding: 12px; min-height: 46px; font-size: 16px; }
+#planner input:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.plan-picks { display: grid; gap: 4px; }
+.plan-pick { text-align: left; align-items: flex-start; justify-content: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 10px; min-height: 44px; }
+.plan-pick span { display: grid; gap: 2px; }
+.plan-pick small, .plan-result small { color: var(--sub); font-size: 12px; }
+.plan-result { border: 1px solid var(--border); border-radius: 16px; padding: 12px; display: grid; gap: 10px; margin-top: 8px; }
+.plan-result .foot { border: 0; padding: 0; }
+#planner p { margin: 0; font-size: 13px; }
+#planner .plan-status { color: var(--sub); font-size: 13px; }
+#planner .plan-selected { font-size: 12px; color: var(--live); min-height: 16px; }
+#planner .plan-pick:hover { background: var(--soft); }
+@media (min-width: 791px) and (max-width: 1180px) {
+  nav button { padding: 10px 11px; font-size: 13px; }
+}
+@media (max-width: 790px) { nav button { width: 25%; } }
+
+.plan-summary { display: grid; gap: 6px; margin: 10px 12px; padding: 13px; background: var(--tint); border-radius: 14px; color: var(--text); font-size: 13px; }
+.plan-summary b { color: var(--blue); }
+.plan-summary .ic { width: 17px; height: 17px; }

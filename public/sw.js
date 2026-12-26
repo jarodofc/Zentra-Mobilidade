@@ -1,4 +1,4 @@
-const storeName = 'zentra-bh-static-v2';
+const storeName = 'zentra-bh-static-v3';
 const files = [
   '/',
   '/icons.js',
@@ -12,6 +12,7 @@ const files = [
   '/gl.css',
   '/adapter.js',
   '/travel.js',
+  '/planner.js',
   '/basemap.js',
   '/app.js',
   '/dados/linhas.json',
